@@ -12,7 +12,7 @@
 - 测量模式下屏蔽应用触摸，避免误触跳转；
 - MIT 许可、Swift 6 / iOS 15+、SPM + CocoaPods 双分发。
 
-本库不修改 ViewMonitor 源码，通过 SPM **精确锁定 2.4.0**，所有对上游的依赖都集中在 `ViewerBridge` 一层。
+本库不修改 ViewMonitor 源码，将 **2.4.0 vendored 于 `Vendor/ViewMonitor`** 并以 SPM 本地 path 依赖引入（离线可解析，避免 Xcode 打开工程时联网解析卡住 Run），所有对上游的依赖都集中在 `ViewerBridge` 一层。
 
 ## 分层与依赖方向
 
@@ -44,7 +44,7 @@ ViewMonitor 2.4.0 的 `MonitorOverlay` 通过 `@objc func select(sender: Monitor
 
 当上游升级后：
 
-1. 更新 `Package.swift` 中的 `exact` 版本；
+1. 整体替换 `Vendor/ViewMonitor` 目录（保持目标版本 `Package.swift` 可编译）；
 2. 只检查/调整 `Sources/ViewerBridge/`（selector 名、UI 的 `accessibilityIdentifier`、启动接口）；
 3. 若 hook 入口不存在，桥接层会自动降级到内置选择源 `BuiltInSelectionSource`，保证 A/B 面板与相对偏移仍可用，上层代码无需改动。
 
@@ -126,8 +126,8 @@ swift test --disable-sandbox
 
 # iOS 模拟器：编译完整包 + 运行桥接契约与端到端测试（18 项）
 xcodebuild test -scheme SwiftUIViewMonitor-Package \
-  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -disableAutomaticPackageResolution
 ```
 
-> 若本机无法直连 GitHub git 协议，可将 `Package.swift` 中的依赖 URL 临时替换为 ViewMonitor 2.4.0 的本地镜像进行验证；提交前恢复为上游地址。
+> ViewMonitor 2.4.0 源码随本仓库 vendored，无需联网解析 SPM 依赖。

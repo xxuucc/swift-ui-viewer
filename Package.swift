@@ -9,8 +9,9 @@ let package = Package(
         .library(name: "SwiftUIViewMonitorCore", targets: ["ViewerCore"]),
     ],
     dependencies: [
-        // 精确锁定版本：上游升级不会静默改变行为；升级时只需检查/调整 ViewerBridge。
-        .package(url: "https://github.com/daisuke0131/ViewMonitor.git", exact: "2.4.0")
+        // ViewMonitor 2.4.0 vendored 于本地：避免 Xcode 打开工程时联网解析卡住 Run，
+        // 且上游升级不会静默改变行为；升级时替换 Vendor/ViewMonitor 并检查 ViewerBridge。
+        .package(path: "Vendor/ViewMonitor")
     ],
     targets: [
         // 纯 Swift 领域层：无 UIKit / ViewMonitor 依赖，可在 macOS 上独立测试。
