@@ -13,7 +13,6 @@ final class BuiltInSelectionSource: NSObject, SelectionSource {
     private weak var rootView: UIView?
     private var shield: UIView?
     private var buttons: [UIButton] = []
-    private weak var lastButton: UIButton?
     private var observing = false
     private var pendingReload = false
 
@@ -70,33 +69,28 @@ final class BuiltInSelectionSource: NSObject, SelectionSource {
         }
     }
 
+    /// 重置时清除选中态（A/B 都为空 → 回到未选中任何元素的状态）。
+    func clearSelection() {
+        for button in buttons {
+            button.isSelected = false
+        }
+    }
+
     private func teardown() {
         buttons.forEach { $0.removeFromSuperview() }
         buttons.removeAll()
         shield?.removeFromSuperview()
         shield = nil
-        lastButton = nil
         rootView = nil
     }
 
     @objc(builtInSelectionSourceSelect:)
     private func select(_ button: UIButton) {
         guard let window = rootView else { return }
-        button.isSelected = true
-        button.layer.borderWidth = 2
-        button.layer.borderColor = UIColor.systemRed.cgColor
-
-        let reference = lastButton
-        if let reference, reference !== button {
-            reference.layer.borderWidth = 2
-            reference.layer.borderColor = UIColor.systemBlue.cgColor
+        // A 红 / B 蓝的描边由面板层按槽位统一绘制，这里只维护选中态与事件转发。
+        for other in buttons {
+            other.isSelected = (other === button)
         }
-        for other in buttons where other !== button && other !== reference {
-            other.layer.borderWidth = 0
-            other.isSelected = false
-        }
-        lastButton = button
-
         let snapshot = scanner.snapshot(in: window, matching: button.frame)
         sink?.receive(SelectionEvent(snapshot: snapshot))
     }

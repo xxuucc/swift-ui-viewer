@@ -5,6 +5,8 @@ public struct SelectionState: Sendable, Equatable {
     /// 点击元素时回显到哪个列表，默认 A。
     public var activeSlot: Slot = .a
     public var direction: ComparisonDirection = .bRelativeToA
+    /// 最近一次选中的槽位（与当前开关可能不同，切换开关不会改变它）。
+    public var latestSlot: Slot?
 
     public init() {}
 
@@ -12,6 +14,11 @@ public struct SelectionState: Sendable, Equatable {
     public var relativeOffset: RelativeOffset? {
         guard let a = slotA, let b = slotB else { return nil }
         return SignedOffsetCalculator.offset(from: a.frame, to: b.frame, direction: direction)
+    }
+
+    /// 最新选中的元素，视图链以它为根展开。
+    public var latestSnapshot: ElementSnapshot? {
+        latestSlot.flatMap { snapshot(for: $0) }
     }
 
     public func snapshot(for slot: Slot) -> ElementSnapshot? {
@@ -26,6 +33,7 @@ public struct SelectionState: Sendable, Equatable {
         case .a: slotA = snapshot
         case .b: slotB = snapshot
         }
+        latestSlot = activeSlot
     }
 
     public mutating func clear(_ slot: Slot) {
@@ -33,12 +41,16 @@ public struct SelectionState: Sendable, Equatable {
         case .a: slotA = nil
         case .b: slotB = nil
         }
+        if latestSlot == slot {
+            latestSlot = nil
+        }
     }
 
     public mutating func reset() {
         slotA = nil
         slotB = nil
         activeSlot = .a
+        latestSlot = nil
     }
 }
 

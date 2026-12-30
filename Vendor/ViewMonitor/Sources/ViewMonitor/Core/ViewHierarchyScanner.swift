@@ -22,8 +22,40 @@ struct ViewHierarchyScanner {
     /// SwiftUI のホスティングビューかどうか。
     /// `_UIHostingView<Content>` はジェネリッククラスで `NSStringFromClass` がマングル名を
     /// 返すため、`String(describing:)` のプレフィックスで判定する。プライベート API は呼ばない。
+    /// [SwiftUIViewMonitor patch] fullScreenCover の提示ビューは `_UIHostingView` を継承した
+    /// ネストクラスで、`String(describing:)` が "HostingView" にしかならない。
+    /// スーパークラス鎖まで辿って `_UIHostingView` 由来かどうかを判定する。
     static func isDefaultHostingView(_ view: UIView) -> Bool {
-        String(describing: type(of: view)).hasPrefix("_UIHostingView")
+        if String(describing: type(of: view)).hasPrefix("_UIHostingView") {
+            return true
+        }
+        var cls: AnyClass? = class_getSuperclass(type(of: view))
+        while let current = cls {
+            if NSStringFromClass(current).contains("_UIHostingView") {
+                return true
+            }
+            cls = class_getSuperclass(current)
+        }
+        return false
+    }
+
+    /// [SwiftUIViewMonitor patch] 現在最前面のページのルートビュー。
+    /// fullScreenCover / sheet / alert の背後に残る提示元ページのビューは window 配下に
+    /// 残り続け、その accessibility 要素も古い frame のまま公開される。
+    /// presentedViewController 鎖の末端だけを走査対象にして、被覆ページの要素を除外する。
+    @MainActor
+    static func activePageView(in window: UIWindow?) -> UIView? {
+        guard let window, var top = window.rootViewController else { return nil }
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        return top.view
+    }
+
+    @MainActor
+    private func isOnActivePage(_ view: UIView, activePage: UIView?) -> Bool {
+        guard let activePage else { return true }
+        return view === activePage || view.isDescendant(of: activePage)
     }
 
     /// `root` を含む階層から計測対象を深さ優先で集める。
@@ -31,7 +63,8 @@ struct ViewHierarchyScanner {
     @MainActor
     func measurementTargets(in root: UIView) -> [MeasurementTarget] {
         var seenElements = Set<ObjectIdentifier>()
-        return collectTargets(in: root, underHostingView: false, seenElements: &seenElements)
+        let activePage = Self.activePageView(in: root as? UIWindow ?? root.window)
+        return collectTargets(in: root, underHostingView: false, activePage: activePage, seenElements: &seenElements)
     }
 
     /// SwiftUI の List はホスティングビューの下に UICollectionView を挟み、
@@ -45,17 +78,18 @@ struct ViewHierarchyScanner {
     private func collectTargets(
         in root: UIView,
         underHostingView: Bool,
+        activePage: UIView?,
         seenElements: inout Set<ObjectIdentifier>
     ) -> [MeasurementTarget] {
         guard !isRejected(root) else {
             return []
         }
         var result: [MeasurementTarget] = []
-        if isTarget(root) {
+        if isTarget(root), isOnActivePage(root, activePage: activePage) {
             result.append(.uiKitView(root))
         }
         let inHostingSubtree = underHostingView || isHostingView(root)
-        if inHostingSubtree {
+        if inHostingSubtree, isOnActivePage(root, activePage: activePage) {
             for info in accessibilityScanner.targets(in: root) {
                 guard let element = info.element, seenElements.insert(ObjectIdentifier(element)).inserted else {
                     continue
@@ -66,7 +100,7 @@ struct ViewHierarchyScanner {
         for subview in root.subviews {
             result.append(
                 contentsOf: collectTargets(
-                    in: subview, underHostingView: inHostingSubtree, seenElements: &seenElements
+                    in: subview, underHostingView: inHostingSubtree, activePage: activePage, seenElements: &seenElements
                 )
             )
         }
@@ -78,13 +112,19 @@ struct ViewHierarchyScanner {
     /// 呼び出し側が区別するために使う。除外規則は measurementTargets と揃える。
     @MainActor
     func hasHostingView(in root: UIView) -> Bool {
-        guard !isRejected(root) else {
+        let activePage = Self.activePageView(in: root as? UIWindow ?? root.window)
+        return hasHostingView(in: root, activePage: activePage)
+    }
+
+    @MainActor
+    private func hasHostingView(in root: UIView, activePage: UIView?) -> Bool {
+        guard !isRejected(root), isOnActivePage(root, activePage: activePage) else {
             return false
         }
         if isHostingView(root) {
             return true
         }
-        return root.subviews.contains { hasHostingView(in: $0) }
+        return root.subviews.contains { hasHostingView(in: $0, activePage: activePage) }
     }
 
     /// `root` を含む階層から計測対象の UIKit ビューだけを集める。

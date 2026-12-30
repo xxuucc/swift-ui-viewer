@@ -61,6 +61,19 @@ public final class SwiftUIViewMonitor {
         shared.model.reset()
     }
 
+    /// 展开最新选中元素的视图链列表（与点击面板底部「显示视图链」等价）。
+    public static func showViewChain() {
+        shared.model.showChain()
+    }
+
+    public static func hideViewChain() {
+        shared.model.hideChain()
+    }
+
+    public static func toggleViewChain() {
+        shared.model.toggleChain()
+    }
+
     /// 当前 A/B 槽位与相对信息，可用于测试或自定义 UI。
     public static var state: SelectionState {
         shared.model.state
@@ -99,6 +112,22 @@ public final class SwiftUIViewMonitor {
             preference: configuration.source,
             hidesUpstreamInfoPanel: configuration.hidesUpstreamInfoPanel
         )
+        // ViewMonitor 开关开启后才显示 A/B 信息框与红蓝高亮框。
+        bridge.activityHandler = { [weak host] active in
+            host?.setActive(active)
+        }
+        // 视图链由桥接层根据选中元素构建：向上父节点到根、向下直接子元素。
+        model.chainProvider = { [weak bridge] snapshot in
+            bridge?.viewChain(for: snapshot) ?? []
+        }
+        // 确认视图链节点后，以该节点为锚点重新居中构建。
+        model.chainNodeProvider = { [weak bridge] node in
+            bridge?.viewChain(around: node) ?? []
+        }
+        // 重置：同时清除 ViewMonitor 自身的选中态与描边。
+        model.onReset = { [weak bridge] in
+            bridge?.clearUpstreamSelection()
+        }
         bridge.start(sink: model)
         self.bridge = bridge
 
